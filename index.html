@@ -507,7 +507,8 @@ body.typing .toast{bottom:16px}
   <!-- Resumen semanal -->
   <section class="card" data-view="progreso" aria-labelledby="sumWTitle">
     <h2 id="sumWTitle">Tu semana</h2>
-    <p class="muted small" id="sumWSub" style="margin:2px 0 0"></p>
+    <div class="seg" id="sumRange" role="tablist" aria-label="Período del balance" style="grid-template-columns:repeat(3,minmax(0,1fr));margin-top:10px"></div>
+    <p class="muted small" id="sumWSub" style="margin:8px 0 0"></p>
     <div id="sumW" class="sumw"></div>
   </section>
 
@@ -1652,18 +1653,38 @@ function renderMove(){
     el("p",{class:"muted small",style:"margin:0"}, tips.length? `Para completar la semana te falta ${tips.join(", ").replace(/, ([^,]*)$/," y $1")}.` : "¡Semana completa de movimiento!"));
 }
 
-/* ---------- Resumen de la semana ---------- */
+/* ---------- Resumen (7 días / 30 días / desde el control) ---------- */
+const RANGE_LS="senda-sumrange";
+let sumRange=(()=>{ try{ return localStorage.getItem(RANGE_LS)||"7"; }catch(e){ return "7"; } })();
+const sumPending=new Set();
+function lastControl(){ const m=[...(store.settings.medidas||[])].map(x=>x.fecha).filter(f=>/^\d{4}-\d{2}-\d{2}$/.test(f||"")&&f<current).sort(); return m.length? m[m.length-1] : null; }
+function rangeKeys(r){
+  const ks=[];
+  if(r==="ctl"){ const c=lastControl(); if(c){ for(let k=c;k<=current;k=addDays(k,1)) ks.push(k); return ks; } r="7"; }
+  const n=r==="30"?30:7; for(let i=n-1;i>=0;i--) ks.push(addDays(current,-i)); return ks;
+}
+function ensureLoaded(ks){
+  if(!col) return;
+  const miss=ks.filter(k=>!fromDb.has(k)&&!sumPending.has(k)); if(!miss.length) return;
+  miss.forEach(k=>sumPending.add(k));
+  Promise.all(miss.map(loadDay)).then(()=>{ lsSave(); renderSumW(); });
+}
 function renderSumW(){
   if(!$("sumW")) return;
-  const ks=[]; for(let i=6;i>=0;i--) ks.push(addDays(current,-i));
+  const ctl=lastControl();
+  if(sumRange==="ctl"&&!ctl) sumRange="7";
+  const opts=[["7","7 días"],["30","30 días"],["ctl","Desde el control"]];
+  $("sumRange").replaceChildren(...opts.map(([v,l])=>{ const b=el("button",{type:"button",role:"tab","aria-selected":String(sumRange===v),text:l}); if(v==="ctl"&&!ctl){ b.disabled=true; b.title="Cargá tu antropometría en Plan para usar esta opción"; }
+    b.addEventListener("click",()=>{ sumRange=v; try{ localStorage.setItem(RANGE_LS,v); }catch(e){} renderSumW(); }); return b; }));
+  const ks=rangeKeys(sumRange); ensureLoaded(ks);
   const g=store.settings.goals;
   const done=ks.filter(k=>k!==TODAY && (store.days[k]?.entries||[]).length && !store.days[k]?.skip);
   const avg=key=> done.length? done.reduce((a,k)=>a+totals(k)[key],0)/done.length : 0;
   const ok=done.filter(k=>["ok","perm"].includes(dayStatus(k))).length;
   const perms=ks.filter(hasPerm).length;
-  let aer=0, core=0, yoga=0;
-  for(const k of ks) for(const e of (store.days[k]?.exercise||[])){ if(ACTS[e.type]?.aer) aer+=+e.min||0; if(e.type==="core") core++; if(e.type==="yoga") yoga++; }
-  $("sumWSub").textContent = done.length? `Últimos 7 días, sin contar hoy · ${done.length} ${done.length===1?"día cargado":"días cargados"}` : "Últimos 7 días";
+  const lbl= sumRange==="ctl"? `Desde el control del ${fmtD(ctl)}` : sumRange==="30"? "Últimos 30 días" : "Últimos 7 días";
+  $("sumWTitle").textContent = sumRange==="ctl"? "Desde el control" : sumRange==="30"? "Tu mes" : "Tu semana";
+  $("sumWSub").textContent = done.length? `${lbl}, sin contar hoy · ${done.length} ${done.length===1?"día cargado":"días cargados"}` : lbl;
   const bar=(lbl,val,goal,unit,color)=>{ const pct=goal? Math.min(100,val/goal*100):0;
     return el("div",{class:"sumw-row"}, el("div",{class:"top"}, el("span",{},lbl), el("span",{}, el("b",{text:f0(val)}), ` / ${f0(goal)} ${unit}`)),
       el("div",{class:"bar"}, el("i",{style:`width:${pct}%;background:${color}`}))); };
@@ -1672,9 +1693,10 @@ function renderSumW(){
     kids.push(bar("Calorías promedio",avg("kcal"),g.kcal||0,"kcal","var(--accent)"));
     kids.push(bar("Proteína promedio",avg("p"),g.p||0,"g","var(--p)"));
   } else kids.push(el("p",{class:"muted small",style:"margin:0"},"Cuando tengas días completos cargados, acá vas a ver tus promedios."));
+  const weeks=ks.length/7;
   kids.push(el("div",{class:"sumw-tiles"},
     el("div",{}, el("small",{},"Días dentro del plan"), el("b",{text: done.length? `${ok} de ${done.length}` : "—"})),
-    el("div",{}, el("small",{},"Permitidos"), el("b",{text:`${perms} de 3`})),
+    el("div",{}, el("small",{},"Permitidos"), sumRange==="7"? el("b",{text:`${perms} de 3`}) : el("b",{}, String(perms), el("span",{text:` · ${f1(perms/weeks)} por semana`}))),
     ));
   $("sumW").replaceChildren(...kids);
 }
