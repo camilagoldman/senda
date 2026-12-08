@@ -1680,7 +1680,7 @@ function renderSumW(){
   const g=store.settings.goals;
   const done=ks.filter(k=>k!==TODAY && (store.days[k]?.entries||[]).length && !store.days[k]?.skip);
   const avg=key=> done.length? done.reduce((a,k)=>a+totals(k)[key],0)/done.length : 0;
-  const ok=done.filter(k=>["ok","perm"].includes(dayStatus(k))).length;
+  const ok=done.filter(k=>["ok","macro","perm"].includes(dayStatus(k))).length; // solo calorías: los días con proteína o grasa fuera de margen igual cuentan
   const perms=ks.filter(hasPerm).length;
   const lbl= sumRange==="ctl"? `Desde el control del ${fmtD(ctl)}` : sumRange==="30"? "Últimos 30 días" : "Últimos 7 días";
   $("sumWTitle").textContent = sumRange==="ctl"? "Desde el control" : sumRange==="30"? "Tu mes" : "Tu semana";
