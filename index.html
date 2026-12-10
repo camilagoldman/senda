@@ -1692,6 +1692,8 @@ function renderSumW(){
   if(done.length){
     kids.push(bar("Calorías promedio",avg("kcal"),g.kcal||0,"kcal","var(--accent)"));
     kids.push(bar("Proteína promedio",avg("p"),g.p||0,"g","var(--p)"));
+    kids.push(bar("Carbohidratos promedio",avg("c"),g.c||0,"g","var(--c)"));
+    kids.push(bar("Grasa promedio",avg("g"),g.g||0,"g","var(--g)"));
   } else kids.push(el("p",{class:"muted small",style:"margin:0"},"Cuando tengas días completos cargados, acá vas a ver tus promedios."));
   const weeks=ks.length/7;
   kids.push(el("div",{class:"sumw-tiles"},
