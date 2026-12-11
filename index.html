@@ -107,6 +107,9 @@ label.f{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--in
 .sum-head{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .big{font-family:var(--display);font-size:44px;font-weight:700;line-height:1}
 .big span{font-size:16px;font-weight:500;color:var(--ink-2);font-family:var(--body)}
+.prog-big{display:flex;align-items:baseline;gap:8px;margin-top:12px}.prog-big b{font-family:var(--display);font-size:34px;line-height:1}
+.prog-in{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}.prog-in input{width:100%}
+.prog-list{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:4px;font-size:14px}.prog-list li{display:flex;justify-content:space-between;gap:8px}
 .daytype{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px;font-size:13px;color:var(--ink-2)}
 .daytype button{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:5px 12px;font-size:12.5px;font-weight:600;color:var(--ink-2);flex:0 0 auto}
 .chip{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:4px 10px;font-size:13px;font-weight:600;background:var(--accent-soft);color:var(--ink)}
@@ -508,6 +511,11 @@ body.typing .toast{bottom:16px}
   </section>
 
   <!-- Resumen semanal -->
+  <section class="card" data-view="progreso" aria-labelledby="progTitle" id="progCard" hidden>
+    <h2 id="progTitle">Cómo voy desde el control</h2>
+    <p class="muted small" id="progSub" style="margin:2px 0 0"></p>
+    <div id="progBody"></div>
+  </section>
   <section class="card" data-view="progreso" aria-labelledby="sumWTitle">
     <h2 id="sumWTitle">Tu semana</h2>
     <div class="seg" id="sumRange" role="tablist" aria-label="Período del balance" style="grid-template-columns:repeat(3,minmax(0,1fr));margin-top:10px"></div>
@@ -827,7 +835,7 @@ async function loadDay(k){
   try{
     const d = unwrap(await col.doc("day-"+k).get());
     fromDb.add(k);
-    if(d && (Array.isArray(d.entries)||Array.isArray(d.exercise))) store.days[k]={entries:d.entries||[], exercise:d.exercise||[], water:+d.water||0, sleep:d.sleep??null, perm:Array.isArray(d.perm)?d.perm:[], skip:!!d.skip, ...(typeof d.rest==="boolean"?{rest:d.rest}:{}), imported:Array.isArray(d.imported)?d.imported:[]};
+    if(d && (Array.isArray(d.entries)||Array.isArray(d.exercise))) store.days[k]={entries:d.entries||[], exercise:d.exercise||[], water:+d.water||0, sleep:d.sleep??null, perm:Array.isArray(d.perm)?d.perm:[], skip:!!d.skip, ...(typeof d.rest==="boolean"?{rest:d.rest}:{}), ...(d.body&&typeof d.body==="object"?{body:d.body}:{}), imported:Array.isArray(d.imported)?d.imported:[]};
     else if(store.days[k] && ((store.days[k].entries||[]).length || (store.days[k].exercise||[]).length || store.days[k].water)) persist("day-"+k); // subir lo cargado antes de conectar
   }catch(e){ console.warn(e); }
 }
@@ -887,7 +895,7 @@ function allFoods(){ return [...store.settings.custom.map(f=>({...f,custom:true}
 function forGrams(f, grams){ const m=grams/100; return {kcal:f.k*m, p:f.p*m, c:f.c*m, g:f.g*m}; }
 
 /* ---------- Render ---------- */
-function render(){ if(typeof renderBackup==="function" && $("backupLast")) renderBackup(); renderDate(); renderSummary(); renderEval(); renderMeals(); renderAct(); renderWeek(); renderRecent(); renderCustom(); if(typeof renderSumW==="function") renderSumW(); if(typeof renderMove==="function") renderMove(); if(typeof renderSteps==="function") renderSteps(); if(typeof renderPlanView==="function" && !editing && typeof ppCur!=="undefined") renderPlanView(); if(typeof renderCal==="function"){ const sd=dateOf(current); if(calMonth && (calMonth.getMonth()!==sd.getMonth()||calMonth.getFullYear()!==sd.getFullYear())) calMonth=null; renderCal(); } }
+function render(){ if(typeof renderBackup==="function" && $("backupLast")) renderBackup(); renderDate(); renderSummary(); renderEval(); renderMeals(); renderAct(); renderWeek(); renderRecent(); renderCustom(); if(typeof renderSumW==="function") renderSumW(); if(typeof renderProg==="function") renderProg(); if(typeof renderMove==="function") renderMove(); if(typeof renderSteps==="function") renderSteps(); if(typeof renderPlanView==="function" && !editing && typeof ppCur!=="undefined") renderPlanView(); if(typeof renderCal==="function"){ const sd=dateOf(current); if(calMonth && (calMonth.getMonth()!==sd.getMonth()||calMonth.getFullYear()!==sd.getFullYear())) calMonth=null; renderCal(); } }
 
 function renderDate(){
   const d=dateOf(current);
@@ -1670,6 +1678,65 @@ function renderMove(){
     el("p",{class:"muted small",style:"margin:0"}, tips.length? `Para completar la semana te falta ${tips.join(", ").replace(/, ([^,]*)$/," y $1")}.` : "¡Semana completa de movimiento!"));
 }
 
+/* ---------- Cómo voy desde el control ---------- */
+const KCAL_KG=7700;
+function medsValid(){ return [...(store.settings.medidas||[])].filter(m=>/^\d{4}-\d{2}-\d{2}$/.test(m.fecha||"")).sort((a,b)=>a.fecha<b.fecha?-1:1); }
+const daysBetween=(a,b)=>Math.round((dateOf(b)-dateOf(a))/864e5);
+function avgKcal(from,to){ // días cargados entre from (excl.) y to (excl.)
+  const v=[]; for(let k=addDays(from,1);k<to;k=addDays(k,1)){ const d=store.days[k]; if(d && !d.skip && (d.entries||[]).length) v.push(totals(k).kcal); }
+  return v.length? {avg:v.reduce((a,b)=>a+b,0)/v.length, n:v.length} : null;
+}
+function calibTdee(){ // gasto real estimado: lo que comiste entre los dos últimos controles + la grasa que bajaste
+  const ms=medsValid().filter(m=>m.fecha<=TODAY); if(ms.length<2) return null;
+  const [a,b]=ms.slice(-2); if(!(+a.adKg>0&&+b.adKg>0)) return null;
+  const k=avgKcal(a.fecha,b.fecha), days=daysBetween(a.fecha,b.fecha); if(!k||k.n<days*0.5) return null;
+  const t=k.avg+(a.adKg-b.adKg)*KCAL_KG/days; return (t>1100&&t<3200)? t : null;
+}
+function renderProg(){
+  const card=$("progCard"); if(!card) return;
+  const ms=medsValid().filter(m=>m.fecha<=TODAY), m=ms[ms.length-1];
+  if(!m){ card.hidden=true; return; } card.hidden=false;
+  const cal=calibTdee(), tdee=cal || (store.settings.peso||m.peso||60)*33;
+  const el2=(t,a,...c)=>el(t,a,...c);
+  const kids=[];
+  const since=avgKcal(m.fecha,TODAY), elapsed=Math.max(0,daysBetween(m.fecha,TODAY)-1);
+  $("progSub").textContent=`Control del ${fmtD(m.fecha)}${m.prox?" · próximo: "+fmtD(m.prox):""}`;
+  const goalKg=(()=>{ const r=/bajar\s*([\d.,]+)\s*kg de masa adiposa/i.exec(m.obj||""); return r? parseFloat(r[1].replace(",",".")) : null; })();
+  if(since && elapsed>0){
+    const def=tdee-since.avg, lost=def*elapsed/KCAL_KG;
+    kids.push(el("div",{class:"prog-big"}, el("b",{class:"num",text:(lost>=0?"≈ ":"≈ +")+f0(Math.abs(lost)*1000)+" g"}), el("span",{class:"muted",text: lost>=0? "de grasa bajada (estimado)" : "de grasa ganada (estimado)"})));
+    kids.push(el("p",{class:"muted small",style:"margin:6px 0 0"},`Promedio desde el control: ${f0(since.avg)} kcal por día (${since.n} ${since.n===1?"día cargado":"días cargados"}). Tu gasto estimado: ${f0(tdee)} kcal${cal?", calculado con tu resultado del control anterior":" (aproximado: se ajusta solo cuando tengas dos controles)"}.`));
+    if(m.prox && goalKg){
+      const total=daysBetween(m.fecha,m.prox), left=Math.max(0,daysBetween(TODAY,m.prox));
+      const proj=def*total/KCAL_KG, pct=Math.max(0,Math.min(100,lost/goalKg*100));
+      kids.push(el("div",{class:"sumw-row",style:"margin-top:12px"}, el("div",{class:"top"}, el("span",{},"Objetivo del control"), el("span",{}, el("b",{text:f1(Math.max(0,lost))}), ` / ${f1(goalKg)} kg`)), el("div",{class:"bar"}, el("i",{style:`width:${pct}%;background:var(--accent)`}))));
+      let tx=`A este ritmo, al ${fmtD(m.prox)} llegarías a ≈ ${f1(Math.max(0,proj))} kg de los ${f1(goalKg)} kg.`;
+      if(left>0){ const need=tdee-(goalKg-lost)*KCAL_KG/left; tx+= proj>=goalKg? " Vas en camino." : ` Para llegar, tu promedio de acá al control tendría que ser ≈ ${f0(need)} kcal por día.`; }
+      kids.push(el("p",{class:"small",style:"margin:6px 0 0"},tx));
+    }
+  } else kids.push(el("p",{class:"muted small",style:"margin:10px 0 0"},"Cuando cargues días completos después del control, acá vas a ver cuánta grasa vas bajando."));
+  // peso y cintura de hoy
+  const bd=store.days[TODAY]?.body||{};
+  const inp=(id,lbl,val,step)=>el("label",{class:"f"},lbl, el("input",{id,type:"number",inputmode:"decimal",step,value:val??"",placeholder:"—"}));
+  kids.push(el("div",{class:"prog-in"}, inp("bPeso","Peso de hoy (kg, a la mañana)",bd.peso,"0.05"), inp("bCin","Cintura (cm)",bd.cin,"0.1")));
+  // promedios semanales de peso
+  const wk=[]; const monday=k=>{ const wd=(dateOf(k).getDay()+6)%7; return addDays(k,-wd); };
+  for(let i=0;i<5;i++){ const st=addDays(monday(TODAY),-7*i), v=[]; for(let j=0;j<7;j++){ const pz=+store.days[addDays(st,j)]?.body?.peso; if(pz>0) v.push(pz); } if(v.length) wk.push({st,avg:v.reduce((a,b)=>a+b,0)/v.length,n:v.length}); }
+  if(wk.length){
+    kids.push(el("h3",{style:"font-size:15px;margin-top:16px",text:"Peso: promedio por semana"}));
+    kids.push(el("ul",{class:"prog-list"}, ...wk.map((w,i)=>{ const prev=wk[i+1]; const d=prev? w.avg-prev.avg : null;
+      return el("li",{}, el("span",{text:`Semana del ${dateOf(w.st).getDate()}/${dateOf(w.st).getMonth()+1}`}), el("span",{class:"num"}, el("b",{text:f1(w.avg)+" kg"}), d==null?"":` ${d<=0?"▼":"▲"} ${f1(Math.abs(d))}`, el("span",{class:"muted",text:` · ${w.n} ${w.n===1?"pesada":"pesadas"}`}))); })));
+    kids.push(el("p",{class:"muted small",style:"margin:6px 0 0"},"Mirá la tendencia, no cada número. La semana antes de indisponerte suele marcar más por retención."));
+  }
+  // cintura
+  const cins=Object.keys(store.days).filter(k=>k>m.fecha&&+store.days[k]?.body?.cin>0).sort();
+  if(cins.length && +m.cintura>0){ const last=cins[cins.length-1], c=+store.days[last].body.cin, d=c-m.cintura;
+    kids.push(el("p",{class:"small",style:"margin:12px 0 0"}, el("b",{text:"Cintura: "}), `${f1(c)} cm el ${fmtD(last)} (en el control: ${f1(m.cintura)} cm, ${d<=0?"▼":"▲"} ${f1(Math.abs(d))}).`)); }
+  $("progBody").replaceChildren(...kids);
+  const save=(key,elx)=>elx.addEventListener("change",()=>{ const d=day(TODAY); const v=num(elx); d.body={...(d.body||{})}; if(v) d.body[key]=v; else delete d.body[key]; if(!Object.keys(d.body).length) delete d.body; persist("day-"+TODAY); renderProg(); toast("Guardado"); });
+  save("peso",$("bPeso")); save("cin",$("bCin"));
+}
+
 /* ---------- Resumen (7 días / 30 días / desde el control) ---------- */
 const RANGE_LS="senda-sumrange";
 let sumRange=(()=>{ try{ return localStorage.getItem(RANGE_LS)||"7"; }catch(e){ return "7"; } })();
@@ -1959,6 +2026,7 @@ function importData(obj){
     if(src.water!=null && +src.water>d.water){ d.water=+src.water; n++; }
     if(src.sleep!=null && d.sleep==null){ d.sleep=+src.sleep; n++; }
     if(src.steps && !d.steps){ d.steps=+src.steps; }
+    if(src.body && typeof src.body==='object'){ d.body={...src.body,...(d.body||{})}; n++; }
     if(Array.isArray(src.perm)) for(const pm of src.perm){ if(!d.perm.includes(pm)){ d.perm.push(pm); n++; } }
     persist("day-"+k);
   }
