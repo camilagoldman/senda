@@ -107,6 +107,8 @@ label.f{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--in
 .sum-head{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .big{font-family:var(--display);font-size:44px;font-weight:700;line-height:1}
 .big span{font-size:16px;font-weight:500;color:var(--ink-2);font-family:var(--body)}
+.daytype{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px;font-size:13px;color:var(--ink-2)}
+.daytype button{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:5px 12px;font-size:12.5px;font-weight:600;color:var(--ink-2);flex:0 0 auto}
 .chip{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:4px 10px;font-size:13px;font-weight:600;background:var(--accent-soft);color:var(--ink)}
 .chip.over{background:transparent;border:1px solid var(--over);color:var(--over)}
 .bar{height:10px;border-radius:999px;background:var(--track);overflow:hidden;margin-top:14px}
@@ -351,6 +353,7 @@ body.typing .toast{bottom:16px}
       <div id="kcalChip"></div>
     </div>
     <div class="bar" id="kcalBarWrap" role="progressbar" aria-label="Calorías respecto del objetivo" aria-valuemin="0" aria-valuemax="100"><i id="kcalBar" style="width:0"></i></div>
+    <div class="daytype" id="dayType" hidden></div>
     <div class="macros" id="macros"></div>
     <div class="hint" id="goalHint" hidden>
       <span>Cargá tus objetivos diarios del plan para ver cuánto te queda.</span>
@@ -751,8 +754,13 @@ const FOODS = [
 const MEAL_RATIO={"Desayuno":{kcal:.14,p:.155,c:.119,g:.162},"Media mañana":{kcal:.027,p:.026,c:.028,g:.027},"Almuerzo":{kcal:.34,p:.319,c:.364,g:.324},"Merienda":{kcal:.187,p:.164,c:.21,g:.162},"Cena":{kcal:.306,p:.336,c:.278,g:.324}};
 let PLAN = null;   // opciones "con un toque" del plan, si la persona las importó
 function planOf(){ return store.settings.plan||{}; }
+/* Días de entrenamiento y de descanso: si el plan trae objetivos para descanso, se usan desde la fecha indicada */
+function restOn(k){ const pl=planOf(); return !!(pl.restGoals && pl.restFrom && k>=pl.restFrom); }
+function trainedAuto(k){ return (store.days[k]?.exercise||[]).some(e=>{ const c=(e.cat||ACTS[e.type]?.cat||(ACTS[e.type]?.aer?"aer":null)); return c==="fza"||(c==="aer"&&e.type!=="walk"); }); }
+function isRestDay(k){ const d=store.days[k]; if(d && typeof d.rest==="boolean") return d.rest; return !trainedAuto(k); }
+function goalsOf(k){ const g=store.settings.goals; return (g.kcal && restOn(k) && isRestDay(k))? {...g,...planOf().restGoals} : g; }
 function syncPlan(){ PLAN = planOf().quick || null; }
-function mealKcal(m){ const g=store.settings.goals; return g.kcal? Math.round(g.kcal*MEAL_RATIO[m].kcal) : null; }
+function mealKcal(m){ const g=goalsOf(current); return g.kcal? Math.round(g.kcal*MEAL_RATIO[m].kcal) : null; }
 
 const MEALS = ["Desayuno","Media mañana","Almuerzo","Merienda","Cena"];
 const mealOf = e => e.meal==="Colaciones" ? "Media mañana" : e.meal;
@@ -786,7 +794,7 @@ function normSettings(s){
 }
 function lsLoad(){ try{ const s=JSON.parse(localStorage.getItem(LS)||"null"); if(s){ store.settings=normSettings(s.settings); store.days=s.days||{}; } }catch(e){} syncPlan(); }
 function lsSave(){ try{ localStorage.setItem(LS, JSON.stringify(store)); }catch(e){} }
-function day(k){ const d = store.days[k] || (store.days[k]={entries:[]}); d.entries=d.entries||[]; d.exercise=d.exercise||[]; d.water=+d.water||0; if(d.sleep===undefined) d.sleep=null; d.perm=Array.isArray(d.perm)?d.perm:[]; d.skip=!!d.skip; return d; }
+function day(k){ const d = store.days[k] || (store.days[k]={entries:[]}); d.entries=d.entries||[]; d.exercise=d.exercise||[]; d.water=+d.water||0; if(d.sleep===undefined) d.sleep=null; d.perm=Array.isArray(d.perm)?d.perm:[]; d.skip=!!d.skip; if(typeof d.rest!=="boolean") delete d.rest; return d; }
 function unwrap(snap){
   if(!snap) return null;
   if(typeof snap.exists==="function"){ if(!snap.exists()) return null; }
@@ -818,7 +826,7 @@ async function loadDay(k){
   try{
     const d = unwrap(await col.doc("day-"+k).get());
     fromDb.add(k);
-    if(d && (Array.isArray(d.entries)||Array.isArray(d.exercise))) store.days[k]={entries:d.entries||[], exercise:d.exercise||[], water:+d.water||0, sleep:d.sleep??null, perm:Array.isArray(d.perm)?d.perm:[], skip:!!d.skip, imported:Array.isArray(d.imported)?d.imported:[]};
+    if(d && (Array.isArray(d.entries)||Array.isArray(d.exercise))) store.days[k]={entries:d.entries||[], exercise:d.exercise||[], water:+d.water||0, sleep:d.sleep??null, perm:Array.isArray(d.perm)?d.perm:[], skip:!!d.skip, ...(typeof d.rest==="boolean"?{rest:d.rest}:{}), imported:Array.isArray(d.imported)?d.imported:[]};
     else if(store.days[k] && ((store.days[k].entries||[]).length || (store.days[k].exercise||[]).length || store.days[k].water)) persist("day-"+k); // subir lo cargado antes de conectar
   }catch(e){ console.warn(e); }
 }
@@ -890,7 +898,7 @@ function renderDate(){
 }
 
 function renderSummary(){
-  const t=totals(current), g=store.settings.goals;
+  const t=totals(current), g=goalsOf(current);
   $("kcalTotal").replaceChildren(document.createTextNode(f0(t.kcal)+" "), el("span",{text: g.kcal?`de ${f0(g.kcal)} kcal`:"kcal"}));
   const chip=$("kcalChip"); chip.replaceChildren();
   if(g.kcal){
@@ -902,6 +910,12 @@ function renderSummary(){
     $("kcalBarWrap").setAttribute("aria-valuenow",Math.round(pct)); $("kcalBarWrap").hidden=false;
   } else { $("kcalBarWrap").hidden=true; }
   $("goalHint").hidden = hasGoals();
+  { const box=$("dayType"); if(!restOn(current)||!store.settings.goals.kcal){ box.hidden=true; } else {
+      const rest=isRestDay(current), d=store.days[current], manual=d&&typeof d.rest==="boolean";
+      box.hidden=false;
+      box.replaceChildren(el("span",{}, el("b",{text: rest? "Día de descanso" : "Día de entrenamiento"}), ` · ${f0(g.kcal)} kcal`, el("small",{class:"muted",style:"display:block;font-size:12px",text: manual? "Lo elegiste vos" : rest? "No cargaste entrenamiento (la caminata no cuenta)" : "Según la actividad que cargaste"})),
+        el("button",{type:"button",onclick:()=>{ const dd=day(current); dd.rest=!rest; if(dd.rest===!trainedAuto(current)) delete dd.rest; persist("day-"+current); render(); }}, rest? "Hoy entreno" : "Hoy descanso"));
+  } }
   { const left=(g.kcal||0)-t.kcal; $("miniSum").replaceChildren(
       el("span",{}, g.kcal? (left>=0? el("b",{text:`Te quedan ${f0(left)} kcal`}) : el("b",{text:`${f0(-left)} kcal por encima`})) : el("b",{text:`${f0(t.kcal)} kcal`})),
       el("span",{},`P ${f0(t.p)}${g.p?"/"+f0(g.p):""} g`), el("span",{},`C ${f0(t.c)}${g.c?"/"+f0(g.c):""} g`), el("span",{},`G ${f0(t.g)}${g.g?"/"+f0(g.g):""} g`)); }
@@ -949,7 +963,7 @@ function renderMeals(){
 function renderWeek(){
   const ks=[]; for(let i=6;i>=0;i--) ks.push(addDays(current,-i));
   const vals=ks.map(k=>totals(k).kcal);
-  const goal=store.settings.goals.kcal||0;
+  const goal=goalsOf(current).kcal||0;
   const W=420,H=150,padL=8,padR=8,top=22,bottom=28;
   const max=Math.max(goal*1.15, ...vals, 500);
   const step=(W-padL-padR)/7, bw=Math.min(46, step*0.56);
@@ -1447,17 +1461,17 @@ function permsLast7(k){ let n=0; for(let i=0;i<7;i++){ n+=(store.days[addDays(k,
 function dayColor(k){
   const st=dayStatus(k); if(!st) return null; if(st==="ok") return "var(--ok)"; if(st==="perm") return "var(--accent)";
   if(st==="macro") return "var(--s1-dot)";
-  const g=store.settings.goals; const tgt=g.kcal; return `var(--s${sevOf(totals(k).kcal,tgt)}-dot)`;
+  const g=goalsOf(k); const tgt=g.kcal; return `var(--s${sevOf(totals(k).kcal,tgt)}-dot)`;
 }
 /* Calorías bien pero proteína muy corta o grasa muy pasada: el día no cuenta como "en objetivo" */
 function macroMiss(k){
-  const g=store.settings.goals, t=totals(k), out=[];
+  const g=goalsOf(k), t=totals(k), out=[];
   if(g.p && t.p < 0.8*g.p) out.push("faltó proteína");
   if(g.g && t.g > 1.3*g.g) out.push("sobró grasa");
   return out;
 }
 function dayStatus(k){
-  const g=store.settings.goals, t=totals(k), d=store.days[k];
+  const g=goalsOf(k), t=totals(k), d=store.days[k];
   if(!t.kcal || !g.kcal || d?.skip) return null;
   let st = grade("kcal",t.kcal,g.kcal);
   if(st==="ok" && macroMiss(k).length) st="macro";
@@ -1482,7 +1496,7 @@ function fatSources(ents){
   return ` Vino sobre todo de: ${lf.format(txt)}.`;
 }
 function renderEval(){
-  const g=store.settings.goals, t=totals(current), d=store.days[current]||{}, ents=d.entries||[];
+  const g=goalsOf(current), t=totals(current), d=store.days[current]||{}, ents=d.entries||[];
   const logged=MEALS.filter(m=>ents.some(e=>mealOf(e)===m));
   const h=new Date().getHours();
   const done = current<TODAY || logged.length===MEALS.length || h>=22;
@@ -1679,8 +1693,8 @@ function renderSumW(){
   $("sumRange").replaceChildren(...opts.map(([v,l])=>{ const b=el("button",{type:"button",role:"tab","aria-selected":String(sumRange===v),text:l}); if(v==="ctl"&&!ctl){ b.disabled=true; b.title="Cargá tu antropometría en Plan para usar esta opción"; }
     b.addEventListener("click",()=>{ sumRange=v; try{ localStorage.setItem(RANGE_LS,v); }catch(e){} renderSumW(); }); return b; }));
   const ks=rangeKeys(sumRange); ensureLoaded(ks);
-  const g=store.settings.goals;
   const done=ks.filter(k=>k!==TODAY && (store.days[k]?.entries||[]).length && !store.days[k]?.skip);
+  const g0=store.settings.goals, g= done.length? ["kcal","p","c","g"].reduce((o,key)=>(o[key]=g0[key]? done.reduce((a,k)=>a+(goalsOf(k)[key]||0),0)/done.length : g0[key], o),{}) : g0;
   const avg=key=> done.length? done.reduce((a,k)=>a+totals(k)[key],0)/done.length : 0;
   const ok=done.filter(k=>["ok","macro","perm"].includes(dayStatus(k))).length; // solo calorías: los días con proteína o grasa fuera de margen igual cuentan
   const perms=ks.filter(hasPerm).length;
@@ -1731,7 +1745,7 @@ function renderCal(){
   renderCalDetail();
 }
 function renderCalDetail(){
-  const k=current, d=store.days[k]||{}, t=totals(k), g=store.settings.goals, ents=d.entries||[], ex=d.exercise||[];
+  const k=current, d=store.days[k]||{}, t=totals(k), g=goalsOf(k), ents=d.entries||[], ex=d.exercise||[];
   const title=el("h3",{text:cap(dateOf(k).toLocaleDateString("es-AR",{weekday:"long",day:"numeric",month:"long"}))});
   const box=el("div",{class:"cal-detail"}, title);
   if(!ents.length && !ex.length){ box.append(el("p",{class:"muted small",style:"margin:0"},"No cargaste nada este día.")); }
@@ -2010,7 +2024,21 @@ setTimeout(()=>{ const sp=$("splash"); if(sp){ sp.classList.add("gone"); setTime
   initPP();
   go(location.hash.slice(1)||"hoy", false);
   connect(); initSample();
+  importFromLink();
 })();
+/* Cargar datos desde un link (#importar=...): los datos viajan en el link y no pasan por ningún servidor */
+async function importFromLink(){
+  const m=location.hash.match(/^#importar=([A-Za-z0-9_-]+)$/); if(!m) return;
+  try{ history.replaceState(null,"","#plan"); }catch(e){}
+  try{
+    const b64=m[1].replace(/-/g,"+").replace(/_/g,"/"), bin=Uint8Array.from(atob(b64),c=>c.charCodeAt(0));
+    const txt=await new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).text();
+    const obj=JSON.parse(txt), s=obj.settings||{};
+    const what=[s.plan?`el plan${s.plan.fecha?" del "+s.plan.fecha:""}`:null, (s.medidas||[]).length?`${s.medidas.length===1?"una medición":s.medidas.length+" mediciones"}`:null, obj.days?`${Object.keys(obj.days).length} días de comidas`:null].filter(Boolean);
+    if(!confirm(`¿Cargar en Senda ${what.join(" y ")}?`+(s.plan?" Reemplaza el plan que tenés ahora.":""))){ go("hoy"); return; }
+    const n=importData(obj); go("plan"); toast(`Listo: se cargaron ${n} ${n===1?"cosa":"cosas"}`);
+  }catch(e){ console.warn(e); go("hoy"); toast("No se pudo leer el link. Pedí uno nuevo."); }
+}
 </script>
 </body>
 </html>
