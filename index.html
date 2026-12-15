@@ -764,7 +764,7 @@ const MEAL_RATIO={"Desayuno":{kcal:.14,p:.155,c:.119,g:.162},"Media mañana":{kc
 let PLAN = null;   // opciones "con un toque" del plan, si la persona las importó
 function planOf(){ return store.settings.plan||{}; }
 /* Días de entrenamiento y de descanso: si el plan trae objetivos para descanso, se usan desde la fecha indicada */
-function restOn(k){ const pl=planOf(); return !!(pl.restGoals && pl.restFrom && k>=pl.restFrom); }
+function restOn(k){ if(store.settings.noRest) return false; const pl=planOf(); return !!(pl.restGoals && pl.restFrom && k>=pl.restFrom); }
 function trainedAuto(k){ return (store.days[k]?.exercise||[]).some(e=>{ const c=(e.cat||ACTS[e.type]?.cat||(ACTS[e.type]?.aer?"aer":null)); return c==="fza"||(c==="aer"&&e.type!=="walk"); }); }
 function isRestDay(k){ const d=store.days[k]; if(d && typeof d.rest==="boolean") return d.rest; return !trainedAuto(k); }
 function goalsOf(k){ const g=store.settings.goals; return (g.kcal && restOn(k) && isRestDay(k))? {...g,...planOf().restGoals} : g; }
@@ -799,7 +799,7 @@ const timers = {}, chains = {};
 function normSettings(s){
   s = s || {};
   const gl=Object.assign({kcal:null,p:null,c:null,g:null}, s.goals||{}); const none=!(gl.kcal||gl.p||gl.c||gl.g);
-  return { goals: gl, custom: Array.isArray(s.custom)?s.custom:[], recent: Array.isArray(s.recent)?s.recent:[], last: (s.last && typeof s.last==='object')?s.last:{}, peso: +s.peso||null, plan: (s.plan && typeof s.plan==='object')? s.plan : null, medidas: Array.isArray(s.medidas)? s.medidas : [] };
+  return { goals: gl, custom: Array.isArray(s.custom)?s.custom:[], recent: Array.isArray(s.recent)?s.recent:[], last: (s.last && typeof s.last==='object')?s.last:{}, peso: +s.peso||null, plan: (s.plan && typeof s.plan==='object')? s.plan : null, medidas: Array.isArray(s.medidas)? s.medidas : [], noRest: !!s.noRest };
 }
 function lsLoad(){ try{ const s=JSON.parse(localStorage.getItem(LS)||"null"); if(s){ store.settings=normSettings(s.settings); store.days=s.days||{}; } }catch(e){} syncPlan(); }
 function lsSave(){ try{ localStorage.setItem(LS, JSON.stringify(store)); }catch(e){} }
@@ -2033,6 +2033,7 @@ function importData(obj){
   if(obj.settings && obj.settings.plan && typeof obj.settings.plan==="object"){ store.settings.plan=obj.settings.plan; n++; }
   if(obj.settings && Array.isArray(obj.settings.medidas)){ for(const m of obj.settings.medidas){ if(!m||!m.fecha) continue; const i=store.settings.medidas.findIndex(x=>x.fecha===m.fecha); if(i>=0) store.settings.medidas[i]={...store.settings.medidas[i],...m}; else store.settings.medidas.push({id:m.id||("m"+uid()),...m}); n++; } }
   if(obj.settings && obj.settings.goals && obj.settings.goals.kcal && (obj.replaceGoals || !store.settings.goals.kcal)){ store.settings.goals={...store.settings.goals,...obj.settings.goals}; n++; }
+  if(obj.settings && typeof obj.settings.noRest==="boolean" && obj.settings.noRest!==!!store.settings.noRest){ store.settings.noRest=obj.settings.noRest; n++; }
   if(obj.settings && obj.settings.peso && !store.settings.peso){ store.settings.peso=+obj.settings.peso; }
   syncPlan(); if(typeof fillGoalInputs==="function") fillGoalInputs();
   if(obj.settings){ const s=normSettings(obj.settings); for(const f of s.custom){ if(!store.settings.custom.some(x=>x.id===f.id||x.n===f.n)){ store.settings.custom.push(f); n++; } }  persist("settings"); }
@@ -2103,7 +2104,7 @@ async function importFromLink(){
     const b64=m[1].replace(/-/g,"+").replace(/_/g,"/"), bin=Uint8Array.from(atob(b64),c=>c.charCodeAt(0));
     const txt=await new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).text();
     const obj=JSON.parse(txt), s=obj.settings||{};
-    const what=[s.plan?`el plan${s.plan.fecha?" del "+s.plan.fecha:""}`:null, (s.medidas||[]).length?`${s.medidas.length===1?"una medición":s.medidas.length+" mediciones"}`:null, obj.days?`${Object.keys(obj.days).length} días de comidas`:null].filter(Boolean);
+    const what=[s.plan?`el plan${s.plan.fecha?" del "+s.plan.fecha:""}`:null, (s.medidas||[]).length?`${s.medidas.length===1?"una medición":s.medidas.length+" mediciones"}`:null, obj.days?`${Object.keys(obj.days).length} días de comidas`:null, typeof s.noRest==="boolean"?(s.noRest?"el mismo objetivo de calorías todos los días (sin día de descanso)":"el objetivo más bajo para los días de descanso"):null].filter(Boolean);
     if(!confirm(`¿Cargar en Senda ${what.join(" y ")}?`+(s.plan?" Reemplaza el plan que tenés ahora.":""))){ go("hoy"); return; }
     const n=importData(obj); go("plan"); toast(`Listo: se cargaron ${n} ${n===1?"cosa":"cosas"}`);
   }catch(e){ console.warn(e); go("hoy"); toast("No se pudo leer el link. Pedí uno nuevo."); }
