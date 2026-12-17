@@ -2022,7 +2022,10 @@ function importData(obj){
   for(const [k,src] of Object.entries(days)){
     if(!/^\d{4}-\d{2}-\d{2}$/.test(k)) continue;
     const d=day(k);
-    for(const e of (src.entries||[])){ const id=e.id||("imp-"+k+"-"+norm(e.name)+"-"+(e.meal||"")+"-"+Math.round(+e.kcal||0)); if(d.entries.some(x=>x.id===id)) continue; d.entries.push({...e,id,kcal:Math.round(+e.kcal||0),p:r1(e.p),c:r1(e.c),g:r1(e.g)}); n++; }
+    // "replaces": ids de entradas viejas que esta corrige; se borran al importar
+    for(const e of (src.entries||[])){ const rp=[].concat(e.replaces||[]); if(rp.length){ const before=d.entries.length; d.entries=d.entries.filter(x=>!rp.includes(x.id)); if(d.entries.length!==before) n++; } }
+    if(Array.isArray(src.remove)){ const before=d.entries.length; d.entries=d.entries.filter(x=>!src.remove.includes(x.id)); if(d.entries.length!==before) n++; }
+    for(const e of (src.entries||[])){ delete e.replaces; const id=e.id||("imp-"+k+"-"+norm(e.name)+"-"+(e.meal||"")+"-"+Math.round(+e.kcal||0)); if(d.entries.some(x=>x.id===id)) continue; d.entries.push({...e,id,kcal:Math.round(+e.kcal||0),p:r1(e.p),c:r1(e.c),g:r1(e.g)}); n++; }
     for(const e of (src.exercise||[])){ const id=e.id||("imp-"+k+"-x-"+(e.type||"")+"-"+(e.min||0)); if(d.exercise.some(x=>x.id===id)) continue; d.exercise.push({...e,id}); n++; }
     if(src.water!=null && +src.water>d.water){ d.water=+src.water; n++; }
     if(src.sleep!=null && d.sleep==null){ d.sleep=+src.sleep; n++; }
