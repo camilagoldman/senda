@@ -1702,7 +1702,8 @@ function renderProg(){
   const kids=[];
   const since=avgKcal(m.fecha,TODAY), elapsed=Math.max(0,daysBetween(m.fecha,TODAY)-1);
   $("progSub").textContent=`Control del ${fmtD(m.fecha)}${m.prox?" · próximo: "+fmtD(m.prox):""}`;
-  const goalKg=(()=>{ const r=/bajar\s*([\d.,]+)\s*kg de masa adiposa/i.exec(m.obj||""); return r? parseFloat(r[1].replace(",",".")) : null; })();
+  const nutriKg=(()=>{ const r=/bajar\s*([\d.,]+)\s*kg de masa adiposa/i.exec(m.obj||""); return r? parseFloat(r[1].replace(",",".")) : null; })();
+  const metaKg=+m.metaKg>0? +m.metaKg : null, goalKg=metaKg||nutriKg;
   if(since && elapsed>0){
     const def=tdee-since.avg, lost=def*elapsed/KCAL_KG;
     kids.push(el("div",{class:"prog-big"}, el("b",{class:"num",text:(lost>=0?"≈ ":"≈ +")+f0(Math.abs(lost)*1000)+" g"}), el("span",{class:"muted",text: lost>=0? "de grasa bajada (estimado)" : "de grasa ganada (estimado)"})));
@@ -1710,11 +1711,12 @@ function renderProg(){
     if(m.prox && goalKg){
       const total=daysBetween(m.fecha,m.prox), left=Math.max(0,daysBetween(TODAY,m.prox));
       const proj=def*total/KCAL_KG, pct=Math.max(0,Math.min(100,lost/goalKg*100));
-      kids.push(el("div",{class:"sumw-row",style:"margin-top:12px"}, el("div",{class:"top"}, el("span",{},"Objetivo del control"), el("span",{}, el("b",{text:f1(Math.max(0,lost))}), ` / ${f1(goalKg)} kg`)), el("div",{class:"bar"}, el("i",{style:`width:${pct}%;background:var(--accent)`}))));
-      let tx=`A este ritmo, al ${fmtD(m.prox)} llegarías a ≈ ${f1(Math.max(0,proj))} kg de los ${f1(goalKg)} kg.`;
-      if(left>0){ const need=tdee-(goalKg-lost)*KCAL_KG/left; tx+= proj>=goalKg? " Vas en camino." : ` Para llegar, tu promedio de acá al control tendría que ser ≈ ${f0(need)} kcal por día.`; }
+      kids.push(el("div",{class:"sumw-row",style:"margin-top:12px"}, el("div",{class:"top"}, el("span",{},metaKg?"Tu meta":"Objetivo del control"), el("span",{}, el("b",{text:f1(Math.max(0,lost))}), ` / ${f1(goalKg)} kg`)), el("div",{class:"bar"}, el("i",{style:`width:${pct}%;background:var(--accent)`}))));
+      let tx=`Si seguís con el promedio que llevás, al ${fmtD(m.prox)} llegarías a bajar ≈ ${f1(Math.max(0,proj))} kg.`;
+      if(left>0){ const need=tdee-(goalKg-lost)*KCAL_KG/left; tx+=` Para llegar a ${metaKg?"tu meta de":"los"} ${f1(goalKg)} kg, tu promedio de hoy al control tendría que ser ≈ ${f0(need)} kcal por día.`; if(proj>=goalKg) tx+=" Vas en camino."; }
       kids.push(el("p",{class:"small",style:"margin:6px 0 0"},tx));
     }
+    if(m.prox && nutriKg) kids.push(el("div",{class:"prog-in",style:"margin-top:10px"}, el("label",{class:"f"},`Mi meta de grasa a bajar (kg) · el nutricionista pidió ${f1(nutriKg)}`, el("input",{id:"bMeta",type:"number",inputmode:"decimal",step:"0.1",value:metaKg??"",placeholder:f1(nutriKg)}))));
   } else kids.push(el("p",{class:"muted small",style:"margin:10px 0 0"},"Cuando cargues días completos después del control, acá vas a ver cuánta grasa vas bajando."));
   // peso y cintura de hoy
   const bd=store.days[TODAY]?.body||{};
@@ -1736,6 +1738,7 @@ function renderProg(){
   $("progBody").replaceChildren(...kids);
   const save=(key,elx)=>elx.addEventListener("change",()=>{ const d=day(TODAY); const v=num(elx); d.body={...(d.body||{})}; if(v) d.body[key]=v; else delete d.body[key]; if(!Object.keys(d.body).length) delete d.body; persist("day-"+TODAY); renderProg(); toast("Guardado"); });
   save("peso",$("bPeso")); save("cin",$("bCin"));
+  const bm=$("bMeta"); if(bm) bm.addEventListener("change",()=>{ const v=num(bm); const i=store.settings.medidas.findIndex(x=>x.fecha===m.fecha); if(i<0) return; const mm={...store.settings.medidas[i]}; if(v>0) mm.metaKg=v; else delete mm.metaKg; store.settings.medidas[i]=mm; persist("settings"); lsSave(); renderProg(); toast("Meta guardada"); });
 }
 
 /* ---------- Resumen (7 días / 30 días / desde el control) ---------- */
