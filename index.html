@@ -1748,7 +1748,7 @@ const sumPending=new Set();
 function lastControl(){ const m=[...(store.settings.medidas||[])].map(x=>x.fecha).filter(f=>/^\d{4}-\d{2}-\d{2}$/.test(f||"")&&f<current).sort(); return m.length? m[m.length-1] : null; }
 function rangeKeys(r){
   const ks=[];
-  if(r==="ctl"){ const c=lastControl(); if(c){ for(let k=c;k<=current;k=addDays(k,1)) ks.push(k); return ks; } r="7"; }
+  if(r==="ctl"){ const c=lastControl(); if(c){ for(let k=addDays(c,1);k<=current;k=addDays(k,1)) ks.push(k); return ks; } r="7"; }
   const n=r==="30"?30:7; for(let i=n-1;i>=0;i--) ks.push(addDays(current,-i)); return ks;
 }
 function ensureLoaded(ks){
@@ -1770,7 +1770,7 @@ function renderSumW(){
   const avg=key=> done.length? done.reduce((a,k)=>a+totals(k)[key],0)/done.length : 0;
   const ok=done.filter(k=>["ok","macro","perm"].includes(dayStatus(k))).length; // solo calorías: los días con proteína o grasa fuera de margen igual cuentan
   const perms=ks.filter(hasPerm).length;
-  const lbl= sumRange==="ctl"? `Desde el control del ${fmtD(ctl)}` : sumRange==="30"? "Últimos 30 días" : "Últimos 7 días";
+  const lbl= sumRange==="ctl"? `Desde el día después del control (${fmtD(ctl)})` : sumRange==="30"? "Últimos 30 días" : "Últimos 7 días";
   $("sumWTitle").textContent = sumRange==="ctl"? "Desde el control" : sumRange==="30"? "Tu mes" : "Tu semana";
   $("sumWSub").textContent = done.length? `${lbl}, sin contar hoy · ${done.length} ${done.length===1?"día cargado":"días cargados"}` : lbl;
   const bar=(lbl,val,goal,unit,color)=>{ const pct=goal? Math.min(100,val/goal*100):0;
